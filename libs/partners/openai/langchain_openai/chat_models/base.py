@@ -5001,12 +5001,12 @@ def _pop_index_and_sub_index(block: dict) -> dict:
     OpenAI API does not support this key, so we need to remove it.
     """
     new_block = {k: v for k, v in block.items() if k != "index"}
-    if "summary" in new_block and isinstance(new_block["summary"], list):
-        new_summary = []
-        for sub_block in new_block["summary"]:
-            new_sub_block = {k: v for k, v in sub_block.items() if k != "index"}
-            new_summary.append(new_sub_block)
-        new_block["summary"] = new_summary
+    for key in ("summary", "content"):
+        if isinstance(new_block.get(key), list):
+            new_block[key] = [
+                {k: v for k, v in sub_block.items() if k != "index"}
+                for sub_block in new_block[key]
+            ]
     return new_block
 
 
@@ -5932,6 +5932,21 @@ def _convert_responses_chunk_to_generation_chunk(
                     {
                         "index": chunk.summary_index,
                         "type": "summary_text",
+                        "text": chunk.delta,
+                    }
+                ],
+                "index": current_index,
+                "type": "reasoning",
+            }
+        )
+    elif chunk.type == "response.reasoning_text.delta":
+        _advance(chunk.output_index)
+        content.append(
+            {
+                "content": [
+                    {
+                        "index": chunk.content_index,
+                        "type": "reasoning_text",
                         "text": chunk.delta,
                     }
                 ],

@@ -29,6 +29,7 @@ from openai.types.responses import (
     ResponseReasoningSummaryPartDoneEvent,
     ResponseReasoningSummaryTextDeltaEvent,
     ResponseReasoningSummaryTextDoneEvent,
+    ResponseReasoningTextDeltaEvent,
     ResponseTextConfig,
     ResponseTextDeltaEvent,
     ResponseTextDoneEvent,
@@ -846,6 +847,64 @@ def test_responses_reasoning_done_without_encrypted_content_emits_no_chunk() -> 
         assert generation_chunk is None, (
             f"expected no chunk for encrypted_content={encrypted_content!r}"
         )
+
+
+def test_responses_stream_reasoning_text() -> None:
+    """Raw reasoning streamed as `reasoning_text` deltas (e.g. by vLLM) is kept."""
+    stream = [
+        ResponseOutputItemAddedEvent(
+            item=ResponseReasoningItem(
+                id="rs_123", summary=[], type="reasoning", status=None
+            ),
+            output_index=0,
+            sequence_number=1,
+            type="response.output_item.added",
+        ),
+        *(
+            ResponseReasoningTextDeltaEvent(
+                content_index=0,
+                delta=delta,
+                item_id="rs_123",
+                output_index=0,
+                sequence_number=i,
+                type="response.reasoning_text.delta",
+            )
+            for i, delta in enumerate(["foo ", "bar"], start=2)
+        ),
+    ]
+    llm = ChatOpenAI(model=MODEL, use_responses_api=True, output_version="responses/v1")
+    mock_client = MagicMock()
+
+    def mock_create(*args: Any, **kwargs: Any) -> MockSyncContextManager:
+        return MockSyncContextManager(stream)
+
+    mock_client.responses.create = mock_create
+
+    full: BaseMessageChunk | None = None
+    with patch.object(llm, "root_client", mock_client):
+        for chunk in llm.stream("test"):
+            full = chunk if full is None else full + chunk
+    assert isinstance(full, AIMessageChunk)
+
+    assert full.content == [
+        {
+            "type": "reasoning",
+            "id": "rs_123",
+            "summary": [],
+            "content": [{"index": 0, "type": "reasoning_text", "text": "foo bar"}],
+            "index": 0,
+        }
+    ]
+
+    # Replaying the message must not send the streaming `index` keys.
+    assert llm._get_request_payload([full])["input"] == [
+        {
+            "type": "reasoning",
+            "id": "rs_123",
+            "summary": [],
+            "content": [{"type": "reasoning_text", "text": "foo bar"}],
+        }
+    ]
 
 
 _OUTPUT_INDEX_DRIFT_TEXT = '{"news_items": []}'
