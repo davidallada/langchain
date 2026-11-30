@@ -892,6 +892,13 @@ def test_responses_stream_reasoning_text(output_version: str) -> None:
     assert reasoning[0].get("id") == "rs_123"
     assert reasoning[0].get("reasoning") == "foo bar"
 
+    # Replaying the message must not send the streaming `index` keys.
+    replayed = llm._get_request_payload([full])["input"][0]
+    assert "index" not in replayed
+    for part in [*replayed["summary"], *replayed.get("content", [])]:
+        assert "index" not in part
+        assert part["text"] == "foo bar"
+
 
 _OUTPUT_INDEX_DRIFT_TEXT = '{"news_items": []}'
 

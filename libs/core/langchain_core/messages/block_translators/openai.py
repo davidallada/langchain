@@ -632,8 +632,7 @@ def _explode_reasoning(block: dict[str, Any]) -> Iterator[types.ReasoningContent
     for field in unknown_fields:
         block["extras"][field] = block.pop(field)
 
-    # Raw reasoning (`reasoning_text` parts in `content`, e.g. from vLLM) is
-    # exploded like summary parts.
+    # Servers such as vLLM send raw reasoning in `content`, not `summary`.
     parts = [*(block.get("summary") or []), *(block.get("content") or [])]
 
     if not parts:
@@ -657,8 +656,8 @@ def _explode_reasoning(block: dict[str, Any]) -> Iterator[types.ReasoningContent
         if idx == 0 and first_only:
             new_block.update(first_only)
         if "index" in new_block:
-            part_index = part.get("index", 0)
-            meaningful_idx = f"{new_block['index']}_{part_index}"
+            summary_index = part.get("index", 0)
+            meaningful_idx = f"{new_block['index']}_{summary_index}"
             new_block["index"] = f"lc_rs_{meaningful_idx.encode().hex()}"
 
         yield cast("types.ReasoningContentBlock", new_block)
