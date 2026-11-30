@@ -616,22 +616,28 @@ def _convert_annotation_to_v1(annotation: dict[str, Any]) -> types.Annotation:
 
 
 def _explode_reasoning(block: dict[str, Any]) -> Iterator[types.ReasoningContentBlock]:
-    if "summary" not in block:
+    if "summary" not in block and "content" not in block:
         yield cast("types.ReasoningContentBlock", block)
         return
 
     known_fields = {"type", "reasoning", "id", "index"}
+    exploded_fields = {"summary", "content"}
     unknown_fields = [
-        field for field in block if field != "summary" and field not in known_fields
+        field
+        for field in block
+        if field not in exploded_fields and field not in known_fields
     ]
     if unknown_fields:
         block["extras"] = {}
     for field in unknown_fields:
         block["extras"][field] = block.pop(field)
 
-    if not block["summary"]:
+    # Servers such as vLLM send raw reasoning in `content`, not `summary`.
+    parts = [*(block.get("summary") or []), *(block.get("content") or [])]
+
+    if not parts:
         # [{'id': 'rs_...', 'summary': [], 'type': 'reasoning', 'index': 0}]
-        block = {k: v for k, v in block.items() if k != "summary"}
+        block = {k: v for k, v in block.items() if k not in exploded_fields}
         if "index" in block:
             meaningful_idx = f"{block['index']}_0"
             block["index"] = f"lc_rs_{meaningful_idx.encode().hex()}"
@@ -644,7 +650,7 @@ def _explode_reasoning(block: dict[str, Any]) -> Iterator[types.ReasoningContent
     # Optional keys that must appear only in the first exploded item
     first_only = block.pop("extras", None)
 
-    for idx, part in enumerate(block["summary"]):
+    for idx, part in enumerate(parts):
         new_block = dict(common)
         new_block["reasoning"] = part.get("text", "")
         if idx == 0 and first_only:
